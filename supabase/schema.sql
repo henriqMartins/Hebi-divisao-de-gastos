@@ -48,11 +48,14 @@ create table public.debts (
   creditor_id  uuid not null references public.members(id),
   amount_cents bigint not null check (amount_cents > 0),
   share_count  int not null default 1,
+  -- Como a dívida vai ser paga de volta. VA só compensa com VA, VR só com VR.
+  pay_method   text not null default 'dinheiro' check (pay_method in ('dinheiro', 'va', 'vr')),
   created_at   timestamptz not null default now(),
   check (debtor_id <> creditor_id)
 );
 create index on public.debts (group_id);
 create index on public.debts (debtor_id, creditor_id);
+create index on public.debts (group_id, debtor_id, creditor_id, pay_method);
 
 -- Cada pagamento (total, parcial ou compensação). Desfazer = anular (voided_at), nunca apagar.
 create table public.payments (
@@ -101,10 +104,12 @@ create policy "admins removem membros" on public.members for delete using (publi
 
 create policy "membros leem gastos"    on public.expenses for select using (public.is_member(group_id));
 create policy "admins criam gastos"    on public.expenses for insert with check (public.is_admin(group_id));
+create policy "admins editam gastos"   on public.expenses for update using (public.is_admin(group_id)) with check (public.is_admin(group_id));
 create policy "admins apagam gastos"   on public.expenses for delete using (public.is_admin(group_id));
 
 create policy "membros leem dívidas"   on public.debts for select using (public.is_member(group_id));
 create policy "admins criam dívidas"   on public.debts for insert with check (public.is_admin(group_id));
+create policy "admins editam dívidas"  on public.debts for update using (public.is_admin(group_id)) with check (public.is_admin(group_id));
 create policy "admins apagam dívidas"  on public.debts for delete using (public.is_admin(group_id));
 
 create policy "membros leem pagamentos"  on public.payments for select using (public.is_member(group_id));
@@ -141,8 +146,10 @@ begin
 end $$;
 
 -- Lança um gasto dividido igualmente. A parte de quem pagou não vira dívida.
+-- p_method: como as dívidas geradas vão ser pagas ('dinheiro', 'va', 'vr').
 create or replace function public.create_expense(
-  p_group uuid, p_description text, p_total bigint, p_payer uuid, p_participants uuid[]
+  p_group uuid, p_description text, p_total bigint, p_payer uuid, p_participants uuid[],
+  p_method text default 'dinheiro'
 ) returns uuid
 language plpgsql security invoker set search_path = public as $$
 declare
@@ -152,6 +159,7 @@ begin
   if not is_admin(p_group) then raise exception 'Só admins podem lançar gastos'; end if;
   if n = 0 then raise exception 'Escolha quem participa da divisão'; end if;
   if p_total <= 0 then raise exception 'Valor inválido'; end if;
+  if p_method not in ('dinheiro', 'va', 'vr') then raise exception 'Tipo de pagamento inválido'; end if;
   if not exists (select 1 from members where id = p_payer and group_id = p_group) then raise exception 'Quem pagou não é do grupo'; end if;
   if (select count(*) from members where group_id = p_group and id = any(p_participants)) <> n then
     raise exception 'Participante fora do grupo';
@@ -164,14 +172,64 @@ begin
 
   for i in 1..n loop
     if p_participants[i] <> p_payer then
-      insert into debts (group_id, expense_id, debtor_id, creditor_id, amount_cents, share_count)
-        values (p_group, e, p_participants[i], p_payer, base + case when i <= rest then 1 else 0 end, n);
+      insert into debts (group_id, expense_id, debtor_id, creditor_id, amount_cents, share_count, pay_method)
+        values (p_group, e, p_participants[i], p_payer, base + case when i <= rest then 1 else 0 end, n, p_method);
       created := created + 1;
     end if;
   end loop;
 
   if created = 0 then raise exception 'Quem pagou não pode ser a única pessoa na divisão'; end if;
   return e;
+end $$;
+
+-- Edita um gasto e as dívidas que ele gerou.
+-- Valor: refaz a divisão entre as mesmas pessoas (mesma regra de centavos do create_expense).
+--        Se o valor não mudou, as partes não são tocadas.
+--        A parte de alguém nunca fica menor do que essa pessoa já pagou.
+-- Tipo:  não muda se alguma dívida do gasto já entrou numa compensação (VA só compensa com VA).
+create or replace function public.update_expense(
+  p_expense uuid, p_description text, p_total bigint, p_method text
+) returns void
+language plpgsql security invoker set search_path = public as $$
+declare
+  g uuid; old_total bigint; n int; base bigint; rest bigint; i int := 0; amt bigint; paid bigint; r record;
+begin
+  select group_id, total_cents into g, old_total from expenses where id = p_expense;
+  if g is null then raise exception 'Lançamento não encontrado'; end if;
+  if not is_admin(g) then raise exception 'Só admins editam lançamentos'; end if;
+  if char_length(trim(coalesce(p_description, ''))) not between 1 and 80 then raise exception 'Descrição inválida'; end if;
+  if p_total is null or p_total <= 0 then raise exception 'Valor inválido'; end if;
+  if p_method not in ('dinheiro', 'va', 'vr') then raise exception 'Tipo de pagamento inválido'; end if;
+
+  perform _lock_group(g);
+
+  select max(share_count) into n from debts where expense_id = p_expense;
+  if n is null then raise exception 'Este lançamento não tem pendências'; end if;
+
+  if exists (select 1 from debts d join payments p on p.debt_id = d.id
+             where d.expense_id = p_expense and p.voided_at is null and p.kind = 'compensacao'
+               and d.pay_method <> p_method) then
+    raise exception 'Este lançamento já entrou numa compensação, então o tipo não pode mudar';
+  end if;
+
+  if p_total <> old_total then
+    if p_total < n then raise exception 'O valor precisa ser de pelo menos 1 centavo por pessoa'; end if;
+    base := p_total / n;
+    rest := p_total - base * n;
+    for r in select id from debts where expense_id = p_expense order by created_at, id loop
+      i := i + 1;
+      amt := base + case when i <= rest then 1 else 0 end;
+      select coalesce(sum(amount_cents), 0) into paid from payments where debt_id = r.id and voided_at is null;
+      if amt < paid then
+        raise exception 'Alguém já pagou R$ % deste lançamento. A parte dessa pessoa não pode ficar menor que isso',
+          replace(to_char(paid / 100.0, 'FM999999990.00'), '.', ',');
+      end if;
+      update debts set amount_cents = amt where id = r.id;
+    end loop;
+  end if;
+
+  update debts set pay_method = p_method where expense_id = p_expense and pay_method <> p_method;
+  update expenses set description = trim(p_description), total_cents = p_total where id = p_expense;
 end $$;
 
 -- Registra um pagamento (total ou parcial). Nunca passa do que falta.
@@ -218,15 +276,16 @@ begin
   delete from expenses where id = e and not exists (select 1 from debts where expense_id = e);
 end $$;
 
--- Distribui um valor entre as dívidas de um sentido (devedor -> credor), das mais antigas para as mais novas.
+-- Distribui um valor entre as dívidas de um sentido (devedor -> credor) e de um tipo, das mais antigas para as mais novas.
 create or replace function public._apply_payments(
-  p_group uuid, p_debtor uuid, p_creditor uuid, p_amount bigint, p_kind text
+  p_group uuid, p_debtor uuid, p_creditor uuid, p_amount bigint, p_kind text, p_method text
 ) returns void
 language plpgsql security invoker set search_path = public as $$
 declare r record; x bigint; left_ bigint := p_amount;
 begin
   for r in select id from debts
            where group_id = p_group and debtor_id = p_debtor and creditor_id = p_creditor
+             and pay_method = p_method
            order by created_at, id loop
     exit when left_ <= 0;
     x := least(debt_remaining(r.id), left_);
@@ -237,31 +296,34 @@ begin
   end loop;
 end $$;
 
--- Compensação entre duas pessoas.
+-- Compensação entre duas pessoas, dentro de um único tipo (VA só compensa com VA).
 -- 'comp': abate o valor que se anula e deixa a diferença em aberto.
--- 'full': compensa e registra a diferença como paga (quita tudo dos dois lados).
-create or replace function public.settle_pair(p_group uuid, p_a uuid, p_b uuid, p_mode text) returns void
+-- 'full': compensa e registra a diferença como paga (quita tudo dos dois lados naquele tipo).
+create or replace function public.settle_pair(
+  p_group uuid, p_a uuid, p_b uuid, p_mode text, p_method text default 'dinheiro'
+) returns void
 language plpgsql security invoker set search_path = public as $$
 declare sum_ab bigint; sum_ba bigint; mn bigint;
 begin
   if not is_admin(p_group) then raise exception 'Só admins fazem acertos'; end if;
   if p_mode not in ('comp', 'full') then raise exception 'Modo inválido'; end if;
+  if p_method not in ('dinheiro', 'va', 'vr') then raise exception 'Tipo de pagamento inválido'; end if;
 
   perform _lock_group(p_group);
 
   select coalesce(sum(debt_remaining(id)), 0) into sum_ab from debts
-    where group_id = p_group and debtor_id = p_a and creditor_id = p_b;
+    where group_id = p_group and debtor_id = p_a and creditor_id = p_b and pay_method = p_method;
   select coalesce(sum(debt_remaining(id)), 0) into sum_ba from debts
-    where group_id = p_group and debtor_id = p_b and creditor_id = p_a;
-  if sum_ab = 0 or sum_ba = 0 then raise exception 'Não há dívidas nos dois sentidos'; end if;
+    where group_id = p_group and debtor_id = p_b and creditor_id = p_a and pay_method = p_method;
+  if sum_ab = 0 or sum_ba = 0 then raise exception 'Não há dívidas nos dois sentidos neste tipo'; end if;
 
   mn := least(sum_ab, sum_ba);
-  perform _apply_payments(p_group, p_a, p_b, mn, 'compensacao');
-  perform _apply_payments(p_group, p_b, p_a, mn, 'compensacao');
+  perform _apply_payments(p_group, p_a, p_b, mn, 'compensacao', p_method);
+  perform _apply_payments(p_group, p_b, p_a, mn, 'compensacao', p_method);
 
   if p_mode = 'full' and sum_ab <> sum_ba then
-    if sum_ab > sum_ba then perform _apply_payments(p_group, p_a, p_b, sum_ab - sum_ba, 'pagamento');
-    else                    perform _apply_payments(p_group, p_b, p_a, sum_ba - sum_ab, 'pagamento');
+    if sum_ab > sum_ba then perform _apply_payments(p_group, p_a, p_b, sum_ab - sum_ba, 'pagamento', p_method);
+    else                    perform _apply_payments(p_group, p_b, p_a, sum_ba - sum_ab, 'pagamento', p_method);
     end if;
   end if;
 end $$;
@@ -313,7 +375,7 @@ end $$;
 
 -- ---------- Permissões de execução ----------
 revoke execute on all functions in schema public from anon, public;
-grant execute on function public.create_group, public.create_expense, public.add_payment,
+grant execute on function public.create_group, public.create_expense, public.update_expense, public.add_payment,
   public.void_last_payment, public.delete_debt, public.settle_pair, public._apply_payments, public._lock_group,
   public.get_invite, public.join_group, public.rotate_invite, public.debt_remaining,
   public.is_member, public.is_admin to authenticated;

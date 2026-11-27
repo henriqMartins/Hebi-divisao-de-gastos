@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { PAY_METHODS, methodLabel, type MethodFilter as Filter, type PayMethod } from '../lib/types';
 
 /* ---------- Folha (bottom sheet) baseada em <dialog> ---------- */
 export function Sheet({ open, onClose, title, children }: { open: boolean; onClose: () => void; title: string; children: ReactNode }) {
@@ -90,11 +91,30 @@ export function Avatar({ name, color, size }: { name: string; color?: string; si
   );
 }
 
-export function Hero({ value, label, items }: { value: string; label: string; items: [string, string][] }) {
+/* ---------- Tipo de pagamento ---------- */
+/** Selo do tipo. Dinheiro é o padrão e só aparece quando `always`. */
+export function MethodBadge({ method, always }: { method: PayMethod; always?: boolean }) {
+  if (method === 'dinheiro' && !always) return null;
+  return <span className={`badge m-${method}`}>{methodLabel(method)}</span>;
+}
+
+export function MethodFilter({ value, onChange }: { value: Filter; onChange: (v: Filter) => void }) {
+  const opts: [Filter, string][] = [['all', 'Todos'], ...PAY_METHODS.map((m): [Filter, string] => [m.id, m.label])];
+  return (
+    <div className="seg mfilter" role="group" aria-label="Filtrar por tipo de pagamento">
+      {opts.map(([k, t]) => (
+        <button key={k} type="button" aria-pressed={value === k} onClick={() => onChange(k)}>{t}</button>
+      ))}
+    </div>
+  );
+}
+
+export function Hero({ value, label, items, note }: { value: string; label: string; items: [string, string][]; note?: string }) {
   return (
     <section className="hero">
       <p className="label">{label}</p>
       <div className="num">{value}</div>
+      {note && <p className="bymethod">{note}</p>}
       <div className="split">
         {items.map(([v, t]) => (
           <div key={t}><b>{v}</b><span>{t}</span></div>

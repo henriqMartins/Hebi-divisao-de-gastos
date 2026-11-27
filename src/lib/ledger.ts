@@ -1,4 +1,5 @@
-import type { Debt, DebtRow, Member, Payment } from './types';
+import { money } from './money';
+import { PAY_METHODS, methodIn, type Debt, type DebtRow, type Member, type PayMethod, type Payment } from './types';
 
 export const PALETTE = ['#E0703A', '#2F8F7E', '#6A5FD0', '#D1477C', '#2C83C6', '#C59A1C', '#6E9B2E', '#A055B8', '#C4473D', '#3B9BB0'];
 
@@ -16,6 +17,7 @@ export function enrichDebts(rows: DebtRow[], payments: Payment[]): Debt[] {
     const remaining = Math.max(r.amount_cents - paid, 0);
     return {
       ...r,
+      pay_method: r.pay_method ?? 'dinheiro',
       description: r.expense?.description ?? 'Gasto',
       payments: pays,
       paid,
@@ -44,25 +46,40 @@ export interface Pair {
   key: string;
   a: string;
   b: string;
+  method: PayMethod;
   ab: Debt[]; // a deve para b
   ba: Debt[]; // b deve para a
   sumAB: number;
   sumBA: number;
 }
 
-/** Pares de pessoas que devem uma para a outra ao mesmo tempo (candidatos a compensação). */
+/** Pares de pessoas que devem uma para a outra ao mesmo tempo, no mesmo tipo (candidatos a compensação).
+ *  VA não compensa com dinheiro: o mesmo par pode aparecer uma vez por tipo. */
 export function mutualPairs(ds: Debt[], onlyFor?: string): Pair[] {
   const map = new Map<string, Pair>();
   for (const d of ds) {
     if (d.isPaid) continue;
     const [a, b] = [d.debtor_id, d.creditor_id].sort();
-    const key = `${a}|${b}`;
-    const pr = map.get(key) ?? { key, a, b, ab: [], ba: [], sumAB: 0, sumBA: 0 };
+    const key = `${a}|${b}|${d.pay_method}`;
+    const pr = map.get(key) ?? { key, a, b, method: d.pay_method, ab: [], ba: [], sumAB: 0, sumBA: 0 };
     if (d.debtor_id === a) { pr.ab.push(d); pr.sumAB += d.remaining; }
     else { pr.ba.push(d); pr.sumBA += d.remaining; }
     map.set(key, pr);
   }
   return [...map.values()].filter((p) => p.sumAB > 0 && p.sumBA > 0 && (!onlyFor || p.a === onlyFor || p.b === onlyFor));
+}
+
+/** Quanto falta pagar em cada tipo (Dinheiro, VA, VR), só os tipos com valor. */
+export function remByMethod(ds: Debt[]): { method: PayMethod; cents: number }[] {
+  return PAY_METHODS
+    .map(({ id }) => ({ method: id, cents: sumRem(ds.filter((d) => d.pay_method === id)) }))
+    .filter((x) => x.cents > 0);
+}
+
+/** "R$ 80,00 em VA · R$ 40,00 em dinheiro". Vazio quando há um tipo só (nada a separar). */
+export function methodSplitNote(ds: Debt[]): string | undefined {
+  const parts = remByMethod(ds);
+  return parts.length > 1 ? parts.map((p) => `${money(p.cents)} ${methodIn(p.method)}`).join(' · ') : undefined;
 }
 
 export function colorMap(members: Member[]): Map<string, string> {

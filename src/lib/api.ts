@@ -1,5 +1,5 @@
 import { supabase } from './supabase';
-import type { DebtRow, Group, Member, Payment } from './types';
+import type { DebtRow, Group, Member, PayMethod, Payment } from './types';
 
 async function rpc<T>(fn: string, args: Record<string, unknown>): Promise<T> {
   const { data, error } = await supabase.rpc(fn, args);
@@ -47,14 +47,17 @@ export async function setRole(id: string, role: 'admin' | 'member') {
   if (error) throw error;
 }
 
-export const createExpense = (groupId: string, description: string, totalCents: number, payerId: string, participants: string[]) =>
-  rpc<string>('create_expense', { p_group: groupId, p_description: description, p_total: totalCents, p_payer: payerId, p_participants: participants });
+export const createExpense = (groupId: string, description: string, totalCents: number, payerId: string, participants: string[], method: PayMethod) =>
+  rpc<string>('create_expense', { p_group: groupId, p_description: description, p_total: totalCents, p_payer: payerId, p_participants: participants, p_method: method });
 
-export const addPayment = (debtId: string, cents: number) => rpc<number>('add_payment', { p_debt: debtId, p_amount: cents });
+export const updateExpense = (expenseId: string, description: string, totalCents: number, method: PayMethod) =>
+  rpc<void>('update_expense', { p_expense: expenseId, p_description: description, p_total: totalCents, p_method: method });
+
+export const addPayment =(debtId: string, cents: number) => rpc<number>('add_payment', { p_debt: debtId, p_amount: cents });
 export const voidLastPayment = (debtId: string) => rpc<void>('void_last_payment', { p_debt: debtId });
 export const deleteDebt = (debtId: string) => rpc<void>('delete_debt', { p_debt: debtId });
-export const settlePair = (groupId: string, a: string, b: string, mode: 'comp' | 'full') =>
-  rpc<void>('settle_pair', { p_group: groupId, p_a: a, p_b: b, p_mode: mode });
+export const settlePair = (groupId: string, a: string, b: string, mode: 'comp' | 'full', method: PayMethod) =>
+  rpc<void>('settle_pair', { p_group: groupId, p_a: a, p_b: b, p_mode: mode, p_method: method });
 
 export interface Invite { group_id: string; group_name: string; open_members: { id: string; name: string }[]; already_member: boolean }
 export async function getInvite(code: string): Promise<Invite | null> {

@@ -1,11 +1,11 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { allOwes, owesOpen, sumRem } from '../lib/ledger';
 import { money, moneyShort } from '../lib/money';
 import type { GroupData } from '../lib/useGroupData';
 
 type Mode = 'open' | 'paid' | 'all';
 
-export function Dashboard({ data }: { data: GroupData }) {
+export function Dashboard({ data, bar }: { data: GroupData; bar?: ReactNode }) {
   const [mode, setMode] = useState<Mode>('open');
   const val = (d: GroupData['debts'][number]) => (mode === 'open' ? d.remaining : mode === 'paid' ? d.paid : d.amount_cents);
   const rows = data.members
@@ -50,6 +50,7 @@ export function Dashboard({ data }: { data: GroupData }) {
           <button key={k} aria-pressed={mode === k} onClick={() => setMode(k)}>{t}</button>
         ))}
       </div>
+      {bar}
       <section className="card">
         {rows.length ? (
           <>

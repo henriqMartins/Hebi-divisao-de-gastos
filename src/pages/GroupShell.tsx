@@ -1,18 +1,26 @@
-import { useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { EditExpenseSheet } from '../components/EditExpenseSheet';
 import { EntryCard } from '../components/EntryCard';
 import { ExpenseSheet } from '../components/ExpenseSheet';
 import { InstallCard } from '../components/InstallApp';
 import { NettingCard } from '../components/NettingCard';
 import { PaySheet } from '../components/PaySheet';
 import { TabBar } from '../components/TabBar';
-import { Avatar, Brand, Hero, Sheet, useUI } from '../components/ui';
+import { Avatar, Brand, Hero, MethodFilter, Sheet, useUI } from '../components/ui';
 import { addMember } from '../lib/api';
-import { allOwes, mutualPairs, openPct, owedOpen, owesOpen, sumPaid, sumRem } from '../lib/ledger';
+import { allOwes, methodSplitNote, mutualPairs, openPct, owedOpen, owesOpen, sumPaid, sumRem } from '../lib/ledger';
 import { money } from '../lib/money';
 import { errMsg } from '../lib/supabase';
-import type { Debt } from '../lib/types';
+import { isPayMethod, methodIn, type Debt, type MethodFilter as Filter } from '../lib/types';
 import { useGroupData, type GroupData } from '../lib/useGroupData';
-import { store } from '../lib/useHash';
+import { load, store } from '../lib/useHash';
+
+const readFilter = (gid: string): Filter => {
+  const v = load<string>(`hebi:${gid}:filter`);
+  return isPayMethod(v) ? v : 'all';
+};
+/** " em VA" quando há filtro, vazio em "Todos". */
+const inFilter = (f: Filter) => (f === 'all' ? '' : ` ${methodIn(f)}`);
 import { Config } from './Config';
 import { Dashboard } from './Dashboard';
 
@@ -20,6 +28,11 @@ export function GroupShell({ gid, view, sub, userId }: { gid: string; view: stri
   const res = useGroupData(gid, userId);
   const [expOpen, setExpOpen] = useState(false);
   const [payDebt, setPayDebt] = useState<Debt | null>(null);
+  const [editDebt, setEditDebt] = useState<Debt | null>(null);
+  // Filtro por tipo de pagamento, lembrado por grupo neste aparelho.
+  const [filter, setFilterState] = useState<Filter>(() => readFilter(gid));
+  useEffect(() => setFilterState(readFilter(gid)), [gid]);
+  const setFilter = (f: Filter) => { setFilterState(f); store(`hebi:${gid}:filter`, f); };
 
   if (res.loading) {
     return <main><Brand />{res.error ? <div className="note">{res.error}</div> : <p className="sub">Carregando…</p>}</main>;
@@ -30,12 +43,19 @@ export function GroupShell({ gid, view, sub, userId }: { gid: string; view: stri
   }
   store('hebi:lastGroup', gid);
 
+  // Filtra as dívidas uma vez só: totais, pessoas, acertos e gráficos passam a respeitar o tipo escolhido.
+  // O filtro só aparece quando o grupo usa algo além de dinheiro (ou se já houver um filtro ligado).
+  const shown: GroupData = filter === 'all' ? data : { ...data, debts: data.debts.filter((d) => d.pay_method === filter) };
+  const bar = filter !== 'all' || data.debts.some((d) => d.pay_method !== 'dinheiro')
+    ? <MethodFilter value={filter} onChange={setFilter} />
+    : null;
+
   const active = view === 'painel' ? 'painel' : view === 'config' ? 'config' : 'home';
   let page;
-  if (view === 'painel') page = <Dashboard data={data} />;
+  if (view === 'painel') page = <Dashboard data={shown} bar={bar} />;
   else if (view === 'config') page = <Config data={data} />;
-  else if (view === 'p' && sub && data.members.some((m) => m.id === sub)) page = <Person data={data} id={sub} onPay={setPayDebt} />;
-  else page = <Home data={data} />;
+  else if (view === 'p' && sub && data.members.some((m) => m.id === sub)) page = <Person data={shown} id={sub} onPay={setPayDebt} onEdit={setEditDebt} filter={filter} bar={bar} />;
+  else page = <Home data={shown} filter={filter} bar={bar} />;
 
   return (
     <>
@@ -44,6 +64,7 @@ export function GroupShell({ gid, view, sub, userId }: { gid: string; view: stri
       <TabBar gid={gid} active={active} showPlus={data.isAdmin && data.members.length > 1} onPlus={() => setExpOpen(true)} />
       {data.isAdmin && <ExpenseSheet open={expOpen} onClose={() => setExpOpen(false)} data={data} />}
       <PaySheet debt={payDebt} onClose={() => setPayDebt(null)} onDone={data.reload} />
+      {data.isAdmin && <EditExpenseSheet debt={editDebt} onClose={() => setEditDebt(null)} data={data} />}
     </>
   );
 }
@@ -59,7 +80,7 @@ function GroupHeader({ data }: { data: GroupData }) {
   );
 }
 
-function Home({ data }: { data: GroupData }) {
+function Home({ data, filter, bar }: { data: GroupData; filter: Filter; bar: ReactNode }) {
   const { toast } = useUI();
   const [addOpen, setAddOpen] = useState(false);
   const [newName, setNewName] = useState('');
@@ -78,7 +99,9 @@ function Home({ data }: { data: GroupData }) {
   return (
     <main>
       <GroupHeader data={data} />
-      <Hero value={money(open)} label={open ? 'Em aberto' : 'Ninguém deve nada agora'} items={[[money(paid), 'já pago'], [money(open + paid), 'lançado no total']]} />
+      {bar}
+      <Hero value={money(open)} label={open ? `Em aberto${inFilter(filter)}` : `Ninguém deve nada${inFilter(filter)} agora`}
+        note={methodSplitNote(data.debts)} items={[[money(paid), 'já pago'], [money(open + paid), 'lançado no total']]} />
       <InstallCard />
       {pairs.length > 0 && <><h2>Acertos possíveis</h2>{pairs.map((p) => <NettingCard key={p.key} pair={p} data={data} />)}</>}
       <h2>Pessoas</h2>
@@ -117,7 +140,7 @@ function Home({ data }: { data: GroupData }) {
   );
 }
 
-function Person({ data, id, onPay }: { data: GroupData; id: string; onPay: (d: Debt) => void }) {
+function Person({ data, id, onPay, onEdit, filter, bar }: { data: GroupData; id: string; onPay: (d: Debt) => void; onEdit: (d: Debt) => void; filter: Filter; bar: ReactNode }) {
   const { toast } = useUI();
   const m = data.members.find((x) => x.id === id)!;
   const owes = owesOpen(data.debts, id).sort((a, b) => b.createdMs - a.createdMs);
@@ -133,7 +156,9 @@ function Person({ data, id, onPay }: { data: GroupData; id: string; onPay: (d: D
         <Avatar name={m.name} color={data.colors.get(m.id)} size="lg" />
         <div><h1>{m.name}</h1><p className="sub">{o ? `${owes.length} ${owes.length === 1 ? 'pendência' : 'pendências'} em aberto` : 'Nada a pagar'}</p></div>
       </div>
-      <Hero value={money(o)} label={o ? 'Deve agora' : 'Nada em aberto'} items={[[money(r), 'a receber'], [money(pd), 'já pagou']]} />
+      {bar}
+      <Hero value={money(o)} label={o ? `Deve agora${inFilter(filter)}` : `Nada em aberto${inFilter(filter)}`}
+        note={methodSplitNote(owes)} items={[[money(r), 'a receber'], [money(pd), 'já pagou']]} />
       <div className="actions">
         <button className="ghost" onClick={async () => {
           try { await navigator.clipboard.writeText(window.location.href); toast('Link copiado.'); } catch { toast('Copie o endereço desta página.'); }
@@ -141,10 +166,10 @@ function Person({ data, id, onPay }: { data: GroupData; id: string; onPay: (d: D
       </div>
       {pairs.length > 0 && <><h2>Acerto</h2>{pairs.map((p) => <NettingCard key={p.key} pair={p} data={data} />)}</>}
       <h2>{m.name} deve</h2>
-      {owes.length ? owes.map((d) => <EntryCard key={d.id} d={d} data={data} onPay={onPay} />) : <div className="empty">Nenhuma pendência.</div>}
-      {owed.length > 0 && <><h2>A receber</h2>{owed.map((d) => <EntryCard key={d.id} d={d} data={data} onPay={onPay} />)}</>}
+      {owes.length ? owes.map((d) => <EntryCard key={d.id} d={d} data={data} onPay={onPay} onEdit={onEdit} />) : <div className="empty">Nenhuma pendência.</div>}
+      {owed.length > 0 && <><h2>A receber</h2>{owed.map((d) => <EntryCard key={d.id} d={d} data={data} onPay={onPay} onEdit={onEdit} />)}</>}
       <h2>Quitados</h2>
-      {done.length ? done.map((d) => <EntryCard key={d.id} d={d} data={data} onPay={onPay} fresh={Date.now() - d.lastPaymentMs < 4000} />) : <div className="empty">Quando algo for pago, fica registrado aqui.</div>}
+      {done.length ? done.map((d) => <EntryCard key={d.id} d={d} data={data} onPay={onPay} onEdit={onEdit} fresh={Date.now() - d.lastPaymentMs < 4000} />) : <div className="empty">Quando algo for pago, fica registrado aqui.</div>}
     </main>
   );
 }

@@ -2,6 +2,7 @@
   --paper: #ECF1EF; --sheet: #FFFFFF; --sheet2: #F5F8F7; --ink: #17324A; --muted: #62747F; --line: #DCE5E1;
   --hero: #17324A; --hero-ink: #FFFFFF; --hero-muted: #A9BDCB;
   --due: #C2581E; --paid: #2B7A4B; --paid-bg: #DFF1E6; --focus: #C2581E; --bar-bg: rgba(255, 255, 255, .86);
+  --va: #8A5A06; --va-bg: #FBEBC6; --vr: #5546B0; --vr-bg: #E8E4FA; --cash: #2B6A4A; --cash-bg: #DFF1E6;
   color-scheme: light;
   padding-top: env(safe-area-inset-top, 0px);
   padding-bottom: env(safe-area-inset-bottom, 0px);
@@ -10,6 +11,7 @@
   :root {
     --paper: #0F171D; --sheet: #18232B; --sheet2: #1E2B34; --ink: #E6EEF1; --muted: #93A7B2; --line: #283841;
     --hero: #1F3A52; --due: #F29A62; --paid: #72CF96; --paid-bg: #173322; --focus: #F29A62; --bar-bg: rgba(24, 35, 43, .86);
+    --va: #F2C46B; --va-bg: #3A2E14; --vr: #B8ADF6; --vr-bg: #2A2548; --cash: #72CF96; --cash-bg: #173322;
     color-scheme: dark;
   }
 }
@@ -160,6 +162,20 @@ input.t.code { font-size: 1.5rem; letter-spacing: .3em; text-align: center; font
 .paysum { margin-top: 14px; background: var(--sheet2); border-radius: 14px; padding: 12px 14px; color: var(--muted); font-size: .92rem; }
 .paysum b { color: var(--ink); font-family: "Bricolage Grotesque", sans-serif; font-size: 1.25rem; display: block; }
 
+/* Tipo de pagamento */
+.badge { display: inline-block; font: 700 .7rem/1 Figtree, system-ui, sans-serif; letter-spacing: .04em; padding: 4px 7px; border-radius: 999px; margin-left: 8px; vertical-align: 2px; white-space: nowrap; }
+.badge.m-va { background: var(--va-bg); color: var(--va); }
+.badge.m-vr { background: var(--vr-bg); color: var(--vr); }
+.badge.m-dinheiro { background: var(--cash-bg); color: var(--cash); }
+.netav .badge { margin-left: auto; }
+.entry.paid .badge { opacity: .7; }
+.seg.mfilter { display: flex; width: max-content; max-width: 100%; overflow-x: auto; }
+.seg.mfilter + .hero { margin-top: 12px; }
+.seg + .seg.mfilter { margin-top: 8px; }
+.seg.form { display: flex; margin-top: 6px; background: var(--sheet2); }
+.seg.form button { flex: 1; }
+.hero .bymethod { margin: 6px 0 0; color: var(--hero-muted); font-size: .88rem; }
+
 .toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(96px + env(safe-area-inset-bottom, 0px)); background: var(--ink); color: var(--paper); padding: 10px 16px; border-radius: 12px; font-weight: 500; max-width: calc(100% - 32px); z-index: 20; opacity: 0; pointer-events: none; transition: opacity .2s; }
 .toast.show { opacity: 1; }
 
@@ -167,3 +183,4 @@ input.t.code { font-size: 1.5rem; letter-spacing: .3em; text-align: center; font
   .stamp.fresh { animation: none; }
   .seg-arc, .bars .bar, .toast { transition: none; }
 }
+.seg button:disabled { opacity: .4; cursor: not-allowed; }

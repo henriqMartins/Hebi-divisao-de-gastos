@@ -4,9 +4,9 @@ import { fmtDate, money } from '../lib/money';
 import { errMsg } from '../lib/supabase';
 import type { Debt } from '../lib/types';
 import type { GroupData } from '../lib/useGroupData';
-import { useUI } from './ui';
+import { MethodBadge, useUI } from './ui';
 
-export function EntryCard({ d, data, onPay, fresh }: { d: Debt; data: GroupData; onPay: (d: Debt) => void; fresh?: boolean }) {
+export function EntryCard({ d, data, onPay, onEdit, fresh }: { d: Debt; data: GroupData; onPay: (d: Debt) => void; onEdit: (d: Debt) => void; fresh?: boolean }) {
   const { toast, ask } = useUI();
   const [busy, setBusy] = useState(false);
   const name = (id: string) => data.members.find((m) => m.id === id)?.name ?? 'Alguém';
@@ -23,7 +23,7 @@ export function EntryCard({ d, data, onPay, fresh }: { d: Debt; data: GroupData;
   return (
     <div className={`entry ${d.isPaid ? 'paid' : ''}`}>
       <div className="row">
-        <span className="desc">{d.description}</span>
+        <span className="desc">{d.description}<MethodBadge method={d.pay_method} /></span>
         <span className="val">{money(d.isPaid ? d.amount_cents : d.remaining)}</span>
       </div>
       <div className="meta">
@@ -47,11 +47,15 @@ export function EntryCard({ d, data, onPay, fresh }: { d: Debt; data: GroupData;
       {data.isAdmin && (
         <div className="actions">
           {d.isPaid ? (
-            <button className="ghost" disabled={busy} onClick={() => run(() => voidLastPayment(d.id), 'Último pagamento desfeito.')}>Desfazer último pagamento</button>
+            <>
+              <button className="ghost" disabled={busy} onClick={() => run(() => voidLastPayment(d.id), 'Último pagamento desfeito.')}>Desfazer último pagamento</button>
+              <button className="ghost" disabled={busy} onClick={() => onEdit(d)}>Editar</button>
+            </>
           ) : (
             <>
               <button className="pay" disabled={busy} onClick={() => run(() => addPayment(d.id, d.remaining), 'Pendência quitada.')}>Quitar</button>
               <button disabled={busy} onClick={() => onPay(d)}>Pagar parte</button>
+              <button className="ghost" disabled={busy} onClick={() => onEdit(d)}>Editar</button>
               {d.paid > 0 ? (
                 <button className="ghost" disabled={busy} onClick={() => run(() => voidLastPayment(d.id), 'Último pagamento desfeito.')}>Desfazer último</button>
               ) : (

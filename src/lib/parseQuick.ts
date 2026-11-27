@@ -1,15 +1,29 @@
 import { norm, parseCents } from './money';
-import type { Member } from './types';
+import type { Member, PayMethod } from './types';
 
 const STOP = new Set(['com', 'e', 'para', 'pra', 'pro', 'entre', 'dividido', 'dividida', 'dividir', 'de', 'do', 'da',
   'r$', 'reais', 'real', 'todos', 'todo', 'mundo', 'galera', 'geral', 'pessoal', 'eu', 'mais', 'a', 'o', 'no', 'na',
   'pagou', 'paguei', 'quem', 'por', 'pelo', 'pela', 'pago']);
 const reEsc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-export interface QuickResult { total: number | null; ids: string[]; desc: string; payer: string | null }
+// Tipo de pagamento. O conector antes ("em va", "no pix") sai junto, para não sobrar na descrição.
+// "refeição" sozinha não vira VR: só "vr" ou "vale refeição".
+const LINK = String.raw`(?:(?:em|no|na|pelo|pela|com|via)\s+)?`;
+const METHOD_RES: [PayMethod, RegExp][] = [
+  ['va', new RegExp(String.raw`(^|\s)${LINK}(va|vale[\s-]+alimenta[cç][aã]o)(?=\s|$)`, 'i')],
+  ['vr', new RegExp(String.raw`(^|\s)${LINK}(vr|vale[\s-]+refei[cç][aã]o)(?=\s|$)`, 'i')],
+  ['dinheiro', new RegExp(String.raw`(^|\s)${LINK}(dinheiro|pix|esp[eé]cie)(?=\s|$)`, 'i')],
+];
 
-/** Interpreta frases como "pizza 90 bianca pagou com henrique" ou "mercado 150 todos". */
-export function parseQuick(text: string, members: Member[], meId: string | null): QuickResult {
+export interface QuickResult { total: number | null; ids: string[]; desc: string; payer: string | null; method: PayMethod | null }
+
+/** Interpreta frases como "pizza 90 bianca pagou com henrique", "mercado 150 todos" ou "almoço 40 vr eu e ana". */
+export function parseQuick(input: string, members: Member[], meId: string | null): QuickResult {
+  let method: PayMethod | null = null;
+  let text = input;
+  for (const [id, re] of METHOD_RES) {
+    if (re.test(text)) { method ??= id; text = text.replace(re, '$1'); }
+  }
   const t = norm(text);
   const m = text.match(/\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d+(?:[.,]\d{1,2})?/);
   const total = m ? parseCents(m[0]) : null;
@@ -34,5 +48,5 @@ export function parseQuick(text: string, members: Member[], meId: string | null)
     .join(' ')
     .trim();
   desc = desc ? desc[0].toUpperCase() + desc.slice(1) : '';
-  return { total, ids, desc, payer };
+  return { total, ids, desc, payer, method };
 }
