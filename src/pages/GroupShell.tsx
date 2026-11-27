@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { EntryCard } from '../components/EntryCard';
 import { ExpenseSheet } from '../components/ExpenseSheet';
+import { InstallCard } from '../components/InstallApp';
 import { NettingCard } from '../components/NettingCard';
 import { PaySheet } from '../components/PaySheet';
 import { TabBar } from '../components/TabBar';
@@ -78,6 +79,7 @@ function Home({ data }: { data: GroupData }) {
     <main>
       <GroupHeader data={data} />
       <Hero value={money(open)} label={open ? 'Em aberto' : 'Ninguém deve nada agora'} items={[[money(paid), 'já pago'], [money(open + paid), 'lançado no total']]} />
+      <InstallCard />
       {pairs.length > 0 && <><h2>Acertos possíveis</h2>{pairs.map((p) => <NettingCard key={p.key} pair={p} data={data} />)}</>}
       <h2>Pessoas</h2>
       <ul className="list">

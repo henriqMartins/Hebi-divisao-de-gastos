@@ -14,7 +14,7 @@
   }
 }
 *, *::before, *::after { box-sizing: border-box; }
-html { scroll-padding-top: env(safe-area-inset-top, 0px); -webkit-text-size-adjust: 100%; }
+html { scroll-padding-top: env(safe-area-inset-top, 0px); -webkit-text-size-adjust: 100%; touch-action: manipulation; }
 body { margin: 0; background: var(--paper); color: var(--ink); font: 400 16px/1.5 Figtree, system-ui, -apple-system, "Segoe UI", sans-serif; -webkit-font-smoothing: antialiased; }
 main { max-width: 560px; margin: 0 auto; padding: 22px 18px calc(120px + env(safe-area-inset-bottom, 0px)); }
 main.narrow { max-width: 440px; padding-bottom: 40px; }
@@ -148,7 +148,9 @@ input.t.code { font-size: 1.5rem; letter-spacing: .3em; text-align: center; font
 .chip.all { padding-left: 12px; }
 .splitline { margin-top: 12px; color: var(--muted); font-size: .92rem; }
 .splitline b { color: var(--ink); }
-.dlg-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 22px; }
+.steps { margin: 12px 0 10px; padding-left: 1.3em; line-height: 1.5; }
+.steps li { margin-bottom: 6px; }
+.dlg-actions {display: flex; justify-content: flex-end; gap: 8px; margin-top: 22px; }
 .pctrow { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 6px; }
 .pctrow button { padding: 12px 0; background: var(--sheet2); border-color: transparent; }
 .pctrow button[aria-pressed="true"] { background: var(--ink); color: var(--paper); }

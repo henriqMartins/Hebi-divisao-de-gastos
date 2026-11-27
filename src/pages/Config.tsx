@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { InstallButton } from '../components/InstallApp';
 import { Avatar, Sheet, useUI } from '../components/ui';
 import { renameMember, rotateInvite, setRole } from '../lib/api';
 import { errMsg, supabase } from '../lib/supabase';
@@ -83,6 +84,7 @@ export function Config({ data }: { data: GroupData }) {
       </Sheet>
 
       <div className="actions" style={{ marginTop: 24 }}>
+        <InstallButton className="ghost" label="Instalar app" />
         <a className="back" href="#/groups">Trocar de grupo</a>
         <button className="ghost" onClick={() => supabase.auth.signOut()}>Sair da conta</button>
       </div>
