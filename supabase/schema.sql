@@ -318,5 +318,12 @@ grant execute on function public.create_group, public.create_expense, public.add
   public.get_invite, public.join_group, public.rotate_invite, public.debt_remaining,
   public.is_member, public.is_admin to authenticated;
 
+-- ---------- Permissões de tabela ----------
+-- Projetos novos do Supabase não expõem tabelas do schema public automaticamente.
+-- O acesso real continua filtrado pelas políticas de RLS acima.
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on public.groups, public.members, public.expenses,
+  public.debts, public.payments to authenticated;
+
 -- ---------- Realtime (atualização ao vivo entre celulares) ----------
 alter publication supabase_realtime add table public.members, public.expenses, public.debts, public.payments;

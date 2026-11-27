@@ -5,3 +5,6 @@ dist
 *.local
 .vercel
 *.tsbuildinfo
+
+# Script de importação com dados pessoais (uso único)
+supabase/migracao.sql
